@@ -1,0 +1,20 @@
+name: commit check
+description: >-
+  Refuses a deploy run whose commit isn't its branch's tip, or, on prod, isn't on main. A step for an app's
+  guard and build jobs; it takes no secret and reads the run's own token (contents: read).
+inputs:
+  paths:
+    description: >-
+      Only for a workflow with a `paths:` trigger: repo paths, separated by spaces or newlines. A run whose commit
+      isn't its branch's tip still goes on when each of these is the same at both commits. Default: none.
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Check this run's commit
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        COMMIT_CHECK_PATHS: ${{ inputs.paths }}
+      run: bash "$GITHUB_ACTION_PATH/commit-check.sh"

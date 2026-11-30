@@ -1,7 +1,7 @@
 name: check
 
 # No pull_request trigger: no repo runs CI on pull requests (checks run locally before a PR); main's push still
-# shellchecks what landed.
+# shellchecks what landed, and runs commit-check's test, its live leg included.
 on:
   push:
     branches: [main]
@@ -16,4 +16,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: shellcheck vps-deploy.sh
+      - run: shellcheck vps-deploy.sh commit-check/commit-check.sh commit-check/test/run.sh commit-check/test/stub-curl
+      - run: bash commit-check/test/run.sh
+        env:
+          LIVE_GH_TOKEN: ${{ github.token }}   # the live leg reads this repo's own API (contents: read)
