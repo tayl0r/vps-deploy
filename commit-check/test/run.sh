@@ -133,12 +133,16 @@ check refs/heads/main "backend .github/workflows/deploy.yml"
 reset; tip main "$T"; obj backend "$S" "$X"; check refs/heads/main "backend"
 [ "$rc" -eq 1 ] && has "$out" "Whether backend changed between" && has "$out" "Not Found" &&
   has "$out" "If a newer Deploy run exists"; ok "9: a contents call that 404s (M7)"
-for bad in 'backend/*' '/backend' 'a b?c' '../x;y'; do
+for bad in 'backend/*' '/backend' 'a b?c' '../commits/main' 'a/./b' 'a/..' '.' 'backend/**/x' '**'; do
   reset; tip main "$S"; check refs/heads/main "$bad"
   [ "$rc" -eq 1 ] && has "$out" "isn't a repo path" && [ "$(calls)" -eq 0 ]; ok "9: path '$bad' is refused before any call"
 done
 reset; tip main "$S"; check refs/heads/main "backend"
 [ "$rc" -eq 0 ] && ! grep -q /contents/ "$tmp/calls"; ok "9: with the tip equal, no contents call"
+reset; tip main "$T"; obj backend "$S" "$X"; obj backend "$T" "$X"; obj .github "$S" "$Y"; obj .github "$T" "$Y"
+check refs/heads/main "backend/** .github"
+[ "$rc" -eq 0 ] && has "$out" "goes on: backend, .github" && grep -q 'contents/backend?ref=' "$tmp/calls" &&
+  ! grep -qF '*' "$tmp/calls"; ok "9: a trigger's dir/** is read as the directory"
 reset; tip main "$S"; check refs/heads/main ""
 [ "$rc" -eq 0 ] && lacks "$out" "unbound"; ok "9: an empty paths input"
 reset; tip main "$S"; check refs/heads/main

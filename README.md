@@ -61,7 +61,8 @@ jobs:
 Work the target out from the branch in the calling job, never from an output of the build job: whatever
 runs in the build could set that output.
 
-Pin both uses at the same release: its tag's full commit SHA, with the tag in a comment, never a movable tag.
+Pin every use of this repo (the deploy job and both commit-check steps) at the same release: its tag's full commit
+SHA, with the tag in a comment, never a movable tag.
 That commit is on this repo's `main`, which takes changes only through reviewed PRs. Never pin any other commit:
 the deploy job runs with your deploy key, and the commit check runs in the job that pushes your image.
 
@@ -124,18 +125,20 @@ runners have them).
 
 **`paths`** (optional): for a workflow with a `paths:` trigger, where a push that touches none of them starts no
 run, so the branch's tip may not have a run of its own. List the same paths, separated by spaces or newlines. A run
-whose commit isn't the tip still goes on when each path is the same at both commits:
+whose commit isn't the tip still goes on when each path is the same at both commits. A trailing `/**` is read as
+the directory, so the list can hold the trigger's own entries:
 
 ```yaml
 env:
-  DEPLOY_PATHS: backend .github/workflows/deploy.yml   # keep the same as on.push.paths
+  DEPLOY_PATHS: backend/** .github/workflows/deploy.yml   # the same entries as on.push.paths
 # ...
       - uses: tayl0r/vps-deploy/commit-check@<commit SHA of the latest release> # vX.Y.Z
         with:
           paths: ${{ env.DEPLOY_PATHS }}
 ```
 
-Each path must be a plain repo path (letters, digits, `. _ - /`, not starting with `/`), or every run is refused.
+Each path must be a plain repo path (letters, digits, `. _ - /`, not starting with `/`, no `.` or `..` segment, and
+no glob but a trailing `/**`), or every run is refused.
 
 | Exit | Meaning |
 |---|---|

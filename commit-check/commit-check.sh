@@ -22,7 +22,7 @@
 # never as a refusal that would send someone to a recovery they don't need.
 #
 # Inputs: GH_TOKEN (the run's token, contents: read), COMMIT_CHECK_PATHS (optional), and the runner's GITHUB_REF,
-# GITHUB_SHA, GITHUB_REPOSITORY, GITHUB_API_URL, GITHUB_WORKFLOW and RUNNER_TEMP. Needs curl 7.76+ and jq.
+# GITHUB_SHA, GITHUB_REPOSITORY, GITHUB_API_URL, GITHUB_WORKFLOW and RUNNER_TEMP (else /tmp). Needs curl 7.76+ and jq.
 # Exit 0: the run goes on. Exit 1: refused, or unknown, with an ::error saying which. bash-3.2-safe.
 # Test: commit-check/test/run.sh.
 set -euo pipefail
@@ -53,14 +53,18 @@ field() { local v; v=$(jq -er "$2 | strings" "$1") && [[ $v != *$'\n'* ]] && pri
 [ -n "${GH_TOKEN-}" ] || err "GH_TOKEN is empty, so the commit check can't ask GitHub about this run's commit."
 
 # Split on spaces, tabs and newlines (a YAML block gives newlines), never glob, and check each path before any call,
-# so a malformed list fails on every run, not only on a stale one.
-paths='' re='^[A-Za-z0-9._-][A-Za-z0-9._/-]*$'
+# so a malformed list fails on every run, not only on a stale one. A trailing /** is dropped, so the list can hold
+# the trigger's own entries (on.push.paths writes a directory as dir/**). No . or .. segment: curl would resolve it
+# into another API path.
+paths='' re='^[A-Za-z0-9._-][A-Za-z0-9._/-]*$' dots='(^|/)\.\.?(/|$)'
 set -f
 # shellcheck disable=SC2086  # split on purpose; globbing is off
 for p in ${COMMIT_CHECK_PATHS-}; do
-  [[ $p =~ $re ]] ||
-    err "The paths input holds '$p', which isn't a repo path: only letters, digits and . _ - /, not starting with /."
-  paths="$paths${paths:+ }$p"
+  q=${p%/\*\*}
+  if ! [[ $q =~ $re ]] || [[ $q =~ $dots ]]; then
+    err "The paths input holds '$p', which isn't a repo path: only letters, digits and . _ - /, not starting with /, with no . or .. segment, and no glob but a trailing /**."
+  fi
+  paths="$paths${paths:+ }$q"
 done
 set +f
 
@@ -69,13 +73,13 @@ case $GITHUB_REF in
   *) err "Only main and prod deploy, and this run is for $GITHUB_REF, so it stops here. guard's if: should have skipped it: check that this workflow's guard job still has the template's (vps's DEPLOY.md (tayl0r/vps) § Workflow template)." ;;
 esac
 branch=${GITHUB_REF#refs/heads/}
-dir=$(mktemp -d "$RUNNER_TEMP/commit-check.XXXXXX")
+dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/commit-check.XXXXXX")
 trap 'rm -rf "$dir"' EXIT
 echo "commit check: $GITHUB_REF deploys"
 
 if [ "$branch" = prod ]; then
   if ! get "compare/refs/heads/main...$GITHUB_SHA" "$dir/compare.json" || ! status=$(field "$dir/compare.json" .status); then
-    err "Whether this run's commit $GITHUB_SHA is on main is unknown: GitHub's compare answer didn't parse (above). $retry"
+    err "Whether this run's commit $GITHUB_SHA is on main is unknown: GitHub's compare call failed or its answer didn't parse (above). $retry"
   fi
   case $status in
     behind | identical) echo "commit check: on main ($status)" ;;
@@ -93,7 +97,7 @@ if [ "$branch" = prod ]; then
 fi
 
 if ! get "git/ref/heads/$branch" "$dir/tip.json" || ! tip=$(field "$dir/tip.json" .object.sha); then
-  err "Whether this run's commit $GITHUB_SHA is still $branch's tip is unknown: GitHub's answer for $branch didn't parse (above). $retry"
+  err "Whether this run's commit $GITHUB_SHA is still $branch's tip is unknown: GitHub's call for $branch failed or its answer didn't parse (above). $retry"
 fi
 if [ "$tip" = "$GITHUB_SHA" ]; then
   echo "commit check: this run's commit is $branch's tip"
@@ -109,7 +113,7 @@ if [ -n "$paths" ]; then
     i=$((i + 1))
     if ! get "contents/$p?ref=$GITHUB_SHA" "$dir/a$i.json" "$obj" || ! a=$(field "$dir/a$i.json" .sha) ||
       ! get "contents/$p?ref=$tip" "$dir/b$i.json" "$obj" || ! b=$(field "$dir/b$i.json" .sha); then
-      err "Whether $p changed between this run's commit $GITHUB_SHA and $branch's tip $tip is unknown: GitHub's answer for it didn't parse (above). $retry"
+      err "Whether $p changed between this run's commit $GITHUB_SHA and $branch's tip $tip is unknown: GitHub's call for it failed or its answer didn't parse (above). $retry"
     fi
     [ "$a" = "$b" ] || differ="$differ${differ:+, }$p"
   done
