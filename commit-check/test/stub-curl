@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# curl, for commit-check/test/run.sh: logs its argv to $CURL_CALLS and its stdin (the --config) to $CURL_STDIN, then
+# serves $CURL_FIX/<the URL's path after /repos/o/r/, with / ? = turned into _> into its -o file.
+# <fixture>.exit holds an exit code to return after writing the body (22: an HTTP error, as --fail-with-body does);
+# <fixture>.nobody writes no file and exits with the code inside (28: a timeout). No fixture: a 404 body, exit 22.
+set -euo pipefail
+printf '%s\n' "$*" >>"$CURL_CALLS"
+cat >>"$CURL_STDIN"
+out='' url='' prev=''
+for a in "$@"; do
+  [ "$prev" = -o ] && out=$a
+  prev=$a url=$a
+done
+name=${url#*/repos/o/r/}
+name=$(printf '%s' "$name" | tr '/?=' '___')
+f=$CURL_FIX/$name
+if [ -f "$f.nobody" ]; then
+  exit "$(cat "$f.nobody")"
+fi
+if [ ! -f "$f" ]; then
+  printf '{"message":"Not Found"}' >"$out"
+  exit 22
+fi
+cat "$f" >"$out"
+if [ -f "$f.exit" ]; then exit "$(cat "$f.exit")"; fi
+exit 0

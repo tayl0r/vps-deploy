@@ -1,6 +1,7 @@
 version: 2
 updates:
   - package-ecosystem: github-actions
+    # commit-check/action.yml has no uses:. If it gains one, this needs directories: ["/", "/commit-check"].
     directory: /
     schedule:
       interval: daily   # a pinned action gets no security-update PRs, so this is how its fixes arrive
